@@ -1,0 +1,5 @@
+{
+  "title": "Holiday budget draw",
+  "names": ["Person 1", "Person 2", "Person 3", "Person 4", "Person 5", "Person 6"],
+  "budgets": [10, 20, 25, 35, 50, 70]
+}

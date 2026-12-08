@@ -1,0 +1,33 @@
+:root {
+  --bg: #f6f5f2; --card: #fff; --text: #1c1c1a; --muted: #6b6a66; --border: #e3e1db;
+  --accent: #1c1c1a; --on-accent: #fff; --ok: #2f7a3b; --err: #b3261e; --tint: #eeedfe;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141413; --card: #1f1f1e; --text: #f0efe9; --muted: #a3a29c; --border: #33332f;
+    --accent: #f0efe9; --on-accent: #141413; --ok: #7fc48a; --err: #f28b82; --tint: #2b2850; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 420px; margin: 0 auto; padding: 32px 20px 48px; }
+h1 { font-size: 24px; font-weight: 600; margin: 4px 0 20px; }
+.eyebrow { font-size: 13px; color: var(--muted); margin: 0; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+.muted { color: var(--muted); font-size: 14px; }
+label { display: block; font-size: 14px; margin: 12px 0 6px; }
+input, select { width: 100%; font: inherit; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+button { width: 100%; font: inherit; font-weight: 600; padding: 12px; margin-top: 16px; border-radius: 10px;
+  border: none; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); font-weight: 500; }
+button:disabled { opacity: 0.5; cursor: default; }
+.row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 15px; }
+.row:last-child { border-bottom: none; }
+.ok { color: var(--ok); }
+.error { color: var(--err); font-size: 14px; min-height: 1em; }
+.cards { display: flex; gap: 6px; justify-content: center; margin: 16px 0; }
+.cards span { width: 30px; height: 42px; border-radius: 6px; background: var(--tint); border: 1px solid var(--border); }
+.budget { font-size: 56px; font-weight: 700; text-align: center; margin: 8px 0; letter-spacing: -1px; }
+.warn { font-size: 13px; color: var(--muted); padding-left: 18px; margin: 12px 0 0; }
+.link { background: none; color: var(--muted); font-weight: 400; text-decoration: underline; padding: 8px; margin-top: 4px; }
