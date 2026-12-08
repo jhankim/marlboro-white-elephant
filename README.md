@@ -28,6 +28,8 @@ Edit `config.json`:
 
 Give `budgets` one amount per name. Their order doesn't matter. `buyIn` is optional. When it is set, the server refuses to start unless the budgets add up to `buyIn` times the number of people. The join screen shows the buy-in, the pool, and a jackpot when one budget is the single highest.
 
+Changing `names` or `budgets` after the draw has started resets it when the server restarts: everyone joins again, and the server logs that it did so. The cards are built from those values, so a draw dealt under the old ones could not be revealed. Changing `title` or `buyIn` alone keeps the draw.
+
 ## Run locally
 
 ```sh
