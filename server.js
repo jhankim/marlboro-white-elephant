@@ -29,7 +29,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS draw (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     deck TEXT NOT NULL,
-    shuffle_step INTEGER NOT NULL DEFAULT 0
+    shuffle_step INTEGER NOT NULL DEFAULT 0,
+    config_hash TEXT
   );
   CREATE TABLE IF NOT EXISTS players (
     name TEXT PRIMARY KEY,
@@ -57,11 +58,6 @@ for (const col of ['login_salt', 'login_hash']) {
   if (!playerCols.includes(col)) db.exec(`ALTER TABLE players ADD COLUMN ${col} TEXT`);
 }
 
-function initDraw() {
-  db.prepare('INSERT OR IGNORE INTO draw (id, deck, shuffle_step) VALUES (1, ?, 0)').run(JSON.stringify(initialDeck(budgets)));
-}
-initDraw();
-
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const isHex = (s, len) => typeof s === 'string' && s.length === len && /^[0-9a-f]+$/.test(s);
 const isB64 = (s) => typeof s === 'string' && s.length <= 64 && /^[A-Za-z0-9+/]+=*$/.test(s);
@@ -69,6 +65,37 @@ const isB64 = (s) => typeof s === 'string' && s.length <= 64 && /^[A-Za-z0-9+/]+
 // Wrong passphrases allowed per name before a lockout.
 const MAX_FAILURES = 5;
 const LOCK_MS = 15 * 60 * 1000;
+
+// The deck is built from names and budgets once, when the draw starts. Remember which config
+// built it, so an edited config.json starts a fresh draw instead of dealing cards that no
+// longer decode.
+if (!db.prepare('PRAGMA table_info(draw)').all().some((c) => c.name === 'config_hash')) {
+  db.exec('ALTER TABLE draw ADD COLUMN config_hash TEXT');
+}
+const configHash = sha256(JSON.stringify({ names, budgets }));
+
+function initDraw() {
+  db.prepare('INSERT OR IGNORE INTO draw (id, deck, shuffle_step, config_hash) VALUES (1, ?, 0, ?)')
+    .run(JSON.stringify(initialDeck(budgets)), configHash);
+}
+
+// Clear every table: players, unlocks, the deck and anything else tied to this draw.
+function resetDraw() {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
+  db.transaction(() => {
+    for (const { name } of tables) db.exec(`DELETE FROM "${name}"`);
+    initDraw();
+  })();
+}
+
+initDraw();
+const stored = db.prepare('SELECT config_hash FROM draw WHERE id = 1').get();
+if (stored.config_hash !== configHash) {
+  console.log(stored.config_hash
+    ? 'config.json changed since this draw started (names or budgets). Starting a fresh draw; everyone joins again.'
+    : 'This draw was started before the server tracked config changes. Starting a fresh draw; everyone joins again.');
+  resetDraw();
+}
 
 function loadState() {
   const draw = db.prepare('SELECT deck, shuffle_step FROM draw WHERE id = 1').get();
@@ -226,8 +253,7 @@ app.post('/api/unlock', (req, res) => {
 app.post('/api/admin/reset', (req, res) => {
   const secret = process.env.ADMIN_SECRET;
   if (!secret || req.get('x-admin-secret') !== secret) return res.status(403).json({ error: 'Forbidden' });
-  db.exec('DELETE FROM unlocks; DELETE FROM players; DELETE FROM login_failures; DELETE FROM draw;');
-  initDraw();
+  resetDraw();
   res.json({ ok: true });
 });
 
