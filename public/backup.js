@@ -1,4 +1,5 @@
-// Passphrase-encrypted key backup. The server stores only the ciphertext.
+// Passphrase-encrypted key backup and login key. The server stores only the ciphertext
+// and a hash of the login key.
 // PBKDF2-SHA256 (600k iterations) -> AES-256-GCM.
 
 const ITERATIONS = 600000;
@@ -17,6 +18,18 @@ async function deriveKey(passphrase, salt) {
     false,
     ['encrypt', 'decrypt']
   );
+}
+
+// The login key comes from the same passphrase with its own random salt, so the server can
+// check a login without learning anything that opens the backup.
+export function newLoginSalt() {
+  return b64(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+export async function deriveLoginKey(passphrase, loginSalt) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: unb64(loginSalt), iterations: ITERATIONS, hash: 'SHA-256' }, base, 256);
+  return [...new Uint8Array(bits)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
 export async function sealBackup(secret, passphrase) {

@@ -35,7 +35,14 @@ db.exec(`
     name TEXT PRIMARY KEY,
     token_hash TEXT NOT NULL,
     backup TEXT NOT NULL,
+    login_salt TEXT,
+    login_hash TEXT,
     joined_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS login_failures (
+    name TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    locked_until INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS unlocks (
     card INTEGER NOT NULL,
@@ -44,12 +51,24 @@ db.exec(`
   );
 `);
 
+// Databases created before passphrase login lack these columns.
+const playerCols = db.prepare('PRAGMA table_info(players)').all().map((c) => c.name);
+for (const col of ['login_salt', 'login_hash']) {
+  if (!playerCols.includes(col)) db.exec(`ALTER TABLE players ADD COLUMN ${col} TEXT`);
+}
+
 function initDraw() {
   db.prepare('INSERT OR IGNORE INTO draw (id, deck, shuffle_step) VALUES (1, ?, 0)').run(JSON.stringify(initialDeck(budgets)));
 }
 initDraw();
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const isHex = (s, len) => typeof s === 'string' && s.length === len && /^[0-9a-f]+$/.test(s);
+const isB64 = (s) => typeof s === 'string' && s.length <= 64 && /^[A-Za-z0-9+/]+=*$/.test(s);
+
+// Wrong passphrases allowed per name before a lockout.
+const MAX_FAILURES = 5;
+const LOCK_MS = 15 * 60 * 1000;
 
 function loadState() {
   const draw = db.prepare('SELECT deck, shuffle_step FROM draw WHERE id = 1').get();
@@ -101,23 +120,54 @@ app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })
 app.get('/api/state', (req, res) => res.json(publicState(req)));
 
 app.post('/api/join', (req, res) => {
-  const { name, token, backup } = req.body || {};
+  const { name, token, backup, loginSalt, loginKey } = req.body || {};
   if (!names.includes(name)) return res.status(400).json({ error: 'Unknown name' });
   if (typeof token !== 'string' || token.length < 32) return res.status(400).json({ error: 'Bad token' });
   if (typeof backup !== 'string' || backup.length > 4096) return res.status(400).json({ error: 'Bad backup' });
+  if (!isB64(loginSalt) || !isHex(loginKey, 64)) return res.status(400).json({ error: 'Bad login' });
   if (loadState().phase !== 'join') return res.status(409).json({ error: 'Joining is closed' });
   try {
-    db.prepare('INSERT INTO players (name, token_hash, backup) VALUES (?, ?, ?)').run(name, sha256(token), backup);
+    db.prepare('INSERT INTO players (name, token_hash, backup, login_salt, login_hash) VALUES (?, ?, ?, ?, ?)')
+      .run(name, sha256(token), backup, loginSalt, sha256(loginKey));
   } catch {
     return res.status(409).json({ error: `${name} already joined` });
   }
   res.json(publicState({ get: () => `Bearer ${token}` }));
 });
 
-// Anyone can fetch the sealed backup; it's useless without the passphrase.
-app.get('/api/backup/:name', (req, res) => {
-  const row = db.prepare('SELECT backup FROM players WHERE name = ?').get(req.params.name);
-  if (!row) return res.status(404).json({ error: 'No backup for that name' });
+// Login step 1: the salt the browser needs to turn the passphrase into a login key.
+app.get('/api/login/:name', (req, res) => {
+  const row = db.prepare('SELECT login_salt FROM players WHERE name = ?').get(req.params.name);
+  if (!row) return res.status(404).json({ error: 'That name hasn\'t joined' });
+  if (!row.login_salt) return res.status(409).json({ error: 'This player joined before logins existed. Ask the organizer to reset the draw.' });
+  res.json({ loginSalt: row.login_salt });
+});
+
+// Login step 2: check the login key and hand back the sealed key backup.
+// The backup is still encrypted; only the passphrase in the browser opens it.
+app.post('/api/login', (req, res) => {
+  const { name, loginKey } = req.body || {};
+  if (typeof name !== 'string' || !isHex(loginKey, 64)) return res.status(400).json({ error: 'Bad login' });
+  const row = db.prepare('SELECT backup, login_hash FROM players WHERE name = ?').get(name);
+  if (!row || !row.login_hash) return res.status(401).json({ error: 'Wrong name or passphrase' });
+
+  const now = Date.now();
+  const fail = db.prepare('SELECT count, locked_until FROM login_failures WHERE name = ?').get(name);
+  if (fail && fail.locked_until > now) {
+    const mins = Math.ceil((fail.locked_until - now) / 60000);
+    return res.status(429).json({ error: `Too many wrong passphrases. Try again in ${mins} minute${mins === 1 ? '' : 's'}.` });
+  }
+
+  const ok = crypto.timingSafeEqual(Buffer.from(sha256(loginKey), 'hex'), Buffer.from(row.login_hash, 'hex'));
+  if (!ok) {
+    const count = (fail?.count || 0) + 1; // a lockout stores count 0, so an expired one starts fresh
+    const lockedUntil = count >= MAX_FAILURES ? now + LOCK_MS : 0;
+    db.prepare('INSERT INTO login_failures (name, count, locked_until) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET count = excluded.count, locked_until = excluded.locked_until')
+      .run(name, lockedUntil ? 0 : count, lockedUntil);
+    const left = MAX_FAILURES - count;
+    return res.status(401).json({ error: lockedUntil ? 'Too many wrong passphrases. Try again in 15 minutes.' : `Wrong name or passphrase. ${left} tr${left === 1 ? 'y' : 'ies'} left.` });
+  }
+  db.prepare('DELETE FROM login_failures WHERE name = ?').run(name);
   res.json({ backup: row.backup });
 });
 
@@ -176,7 +226,7 @@ app.post('/api/unlock', (req, res) => {
 app.post('/api/admin/reset', (req, res) => {
   const secret = process.env.ADMIN_SECRET;
   if (!secret || req.get('x-admin-secret') !== secret) return res.status(403).json({ error: 'Forbidden' });
-  db.exec('DELETE FROM unlocks; DELETE FROM players; DELETE FROM draw;');
+  db.exec('DELETE FROM unlocks; DELETE FROM players; DELETE FROM login_failures; DELETE FROM draw;');
   initDraw();
   res.json({ ok: true });
 });
