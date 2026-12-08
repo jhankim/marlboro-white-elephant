@@ -1,5 +1,6 @@
 {
   "title": "Holiday budget draw",
   "names": ["Person 1", "Person 2", "Person 3", "Person 4", "Person 5", "Person 6"],
-  "budgets": [10, 20, 25, 35, 50, 70]
+  "buyIn": 40,
+  "budgets": [90, 30, 30, 30, 30, 30]
 }

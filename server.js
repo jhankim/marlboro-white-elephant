@@ -8,12 +8,17 @@ import { initialDeck, isValidCard } from './public/sra.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(fs.readFileSync(process.env.CONFIG_PATH || path.join(__dirname, 'config.json'), 'utf8'));
-const { title, names, budgets } = config;
+const { title, names, budgets, buyIn } = config;
 const N = names.length;
 
 if (N < 2 || new Set(names).size !== N) throw new Error('config: names must be unique, at least 2');
 if (budgets.length !== N || !budgets.every((b) => Number.isInteger(b) && b > 0)) {
   throw new Error('config: budgets must be positive integers, one per name');
+}
+if (buyIn != null) {
+  if (!Number.isInteger(buyIn) || buyIn <= 0) throw new Error('config: buyIn must be a positive integer');
+  const pool = budgets.reduce((a, b) => a + b, 0);
+  if (pool !== buyIn * N) throw new Error(`config: budgets add up to $${pool}, but ${N} buy-ins of $${buyIn} make $${buyIn * N}`);
 }
 
 const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -76,6 +81,7 @@ function publicState(req) {
   return {
     title,
     names,
+    buyIn: buyIn ?? null,
     budgets, // the amounts in play, in deck-encoding order; says nothing about who holds which
     phase: s.phase,
     joined: s.joined,
