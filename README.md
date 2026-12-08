@@ -21,11 +21,12 @@ Edit `config.json`:
 {
   "title": "Holiday budget draw",
   "names": ["Person 1", "Person 2", "Person 3", "Person 4", "Person 5", "Person 6"],
-  "budgets": [10, 20, 25, 35, 50, 70]
+  "buyIn": 40,
+  "budgets": [90, 30, 30, 30, 30, 30]
 }
 ```
 
-Give `budgets` one amount per name. Their order doesn't matter.
+Give `budgets` one amount per name. Their order doesn't matter. `buyIn` is optional. When it is set, the server refuses to start unless the budgets add up to `buyIn` times the number of people. The join screen shows the buy-in, the pool, and a jackpot when one budget is the single highest.
 
 ## Run locally
 
@@ -58,6 +59,6 @@ curl -X POST https://<app>.fly.dev/api/admin/reset -H "x-admin-secret: $ADMIN_SE
 ## Trust notes
 
 - The server operator sees only ciphertext, the join order and the turn progress.
-- The key backups are protected by each person's passphrase. A weak passphrase could be cracked offline by whoever holds the database, which is why the app requires at least 12 characters.
+- The key backups are protected by each person's passphrase. A weak passphrase could be cracked offline by whoever holds the database, The app requires at least 6 characters, which is short enough to brute-force. Anyone can download a backup from `/api/backup/<name>`, so a player who cracks another player's passphrase can learn that player's budget.
 - The operator serves the client JavaScript. If the group wants to check it, they can compare the files the app serves against this repo.
 - A player who cheats by posting garbage can stall the draw but can't learn anyone else's budget.
