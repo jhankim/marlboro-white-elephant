@@ -49,16 +49,26 @@ const showError = (msg) => { $('error').textContent = msg || ''; };
 function render(...nodes) { view.replaceChildren(...nodes); }
 
 // ---------- screens ----------
+function poolLine() {
+  const pool = state.budgets.reduce((a, b) => a + b, 0);
+  const top = Math.max(...state.budgets);
+  const parts = [`${state.names.length} people`];
+  if (state.buyIn) parts.push(`$${state.buyIn} buy-in`);
+  if (state.budgets.filter((b) => b === top).length === 1) parts.push(`$${top} jackpot`);
+  parts.push(`$${pool} pool`, `${state.joined.length} of ${state.names.length} joined`);
+  return parts.join(' · ');
+}
+
 function joinScreen() {
   const open = state.names.filter((n) => !state.joined.includes(n));
   const name = h('select', { id: 'name' }, h('option', { value: '' }, 'Pick your name'), open.map((n) => h('option', { value: n }, n)));
-  const pass = h('input', { type: 'password', id: 'pass', autocomplete: 'new-password', placeholder: 'At least 12 characters' });
+  const pass = h('input', { type: 'password', id: 'pass', autocomplete: 'new-password', placeholder: 'At least 6 characters' });
   const pass2 = h('input', { type: 'password', id: 'pass2', autocomplete: 'new-password' });
 
   async function onJoin() {
     showError('');
     if (!name.value) return showError('Pick your name first.');
-    if (pass.value.length < 12) return showError('Use a passphrase of at least 12 characters.');
+    if (pass.value.length < 6) return showError('Use a passphrase of at least 6 characters.');
     if (pass.value !== pass2.value) return showError('Passphrases don\'t match.');
     busy = true; btn.disabled = true; btn.textContent = 'Making your key…';
     try {
@@ -77,7 +87,7 @@ function joinScreen() {
 
   return [
     h('div', { class: 'card' },
-      h('p', { class: 'muted' }, `${state.names.length} people · $${state.budgets.reduce((a, b) => a + b, 0)} pool · ${state.joined.length} of ${state.names.length} joined`),
+      h('p', { class: 'muted' }, poolLine()),
       h('label', { for: 'name' }, 'Your name'), name,
       h('label', { for: 'pass' }, 'Backup passphrase'), pass,
       h('label', { for: 'pass2' }, 'Confirm passphrase'), pass2,
