@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateKey, lockAndShuffle, applyKey, decodeCard } from '../public/sra.js';
-import { sealBackup, openBackup } from '../public/backup.js';
+import { sealBackup, openBackup, newLoginSalt, deriveLoginKey } from '../public/backup.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'budget-draw-'));
@@ -37,8 +37,10 @@ try {
     const key = generateKey();
     const token = crypto.randomUUID() + crypto.randomUUID();
     const backup = await sealBackup({ name, token, ...key }, 'correct horse battery');
+    const loginSalt = newLoginSalt();
+    const loginKey = await deriveLoginKey('correct horse battery', loginSalt);
     players[name] = { name, token, ...key, backup };
-    await call('/api/join', { name, token, backup });
+    await call('/api/join', { name, token, backup, loginSalt, loginKey });
   }
   state = await call('/api/state');
   assert(state.phase === 'shuffle', 'phase should be shuffle after all join');
@@ -46,10 +48,32 @@ try {
   // duplicate join rejected
   await call('/api/join', { name: names[0], token: 'x'.repeat(40), backup: '{}' }).then(() => assert(false, 'dup join'), () => {});
 
-  // backup round-trip
-  const restored = await openBackup((await call(`/api/backup/${encodeURIComponent(names[2])}`)).backup, 'correct horse battery');
-  assert(restored.d === players[names[2]].d, 'backup restores key');
+  // backups are no longer public
+  assert((await fetch(`${base}/api/backup/${encodeURIComponent(names[2])}`)).status === 404, 'backup endpoint removed');
+
+  // login round-trip
+  async function login(name, pass) {
+    const { loginSalt } = await call(`/api/login/${encodeURIComponent(name)}`);
+    const { backup } = await call('/api/login', { name, loginKey: await deriveLoginKey(pass, loginSalt) });
+    return openBackup(backup, pass);
+  }
+  const restored = await login(names[2], 'correct horse battery');
+  assert(restored.d === players[names[2]].d && restored.token === players[names[2]].token, 'login restores key and token');
   await openBackup(players[names[2]].backup, 'wrong passphrase!!').then(() => assert(false, 'wrong pass opened'), () => {});
+
+  // wrong passphrase: 4 tries give 401, the 5th locks the name, then even the right one gets 429
+  for (let i = 1; i <= 5; i++) {
+    await login(names[3], 'wrong ' + i).then(() => assert(false, 'wrong login accepted'), (e) => assert(e.status === 401, `wrong login ${i} should be 401, got ${e.status}`));
+  }
+  await login(names[3], 'correct horse battery').then(() => assert(false, 'locked login accepted'), (e) => assert(e.status === 429, 'locked login should be 429, got ' + e.status));
+  // a lockout on one name doesn't affect others
+  assert((await login(names[4], 'correct horse battery')).d === players[names[4]].d, 'other names unaffected by lockout');
+  // a success clears earlier failures
+  for (let i = 0; i < 4; i++) await login(names[5], 'nope ' + i).catch(() => {});
+  await login(names[5], 'correct horse battery');
+  for (let i = 0; i < 4; i++) await login(names[5], 'nope ' + i).catch((e) => assert(e.status === 401, 'failures reset after success'));
+  await login(names[5], 'correct horse battery');
+  await call('/api/login/Nobody').then(() => assert(false, 'unknown name salt'), (e) => assert(e.status === 404, 'unknown name 404'));
 
   // out-of-turn shuffle rejected
   await call('/api/shuffle', { step: 0, deck: state.deck }, players[names[1]].token).then(() => assert(false, 'out of turn'), (e) => assert(e.status === 409, 'out-of-turn 409'));

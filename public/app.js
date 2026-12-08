@@ -1,5 +1,5 @@
 import { generateKey, lockAndShuffle, applyKey, decodeCard } from './sra.js';
-import { sealBackup, openBackup } from './backup.js';
+import { sealBackup, openBackup, newLoginSalt, deriveLoginKey } from './backup.js';
 
 const STORE = 'budget-draw-v1';
 const $ = (id) => document.getElementById(id);
@@ -7,7 +7,7 @@ const view = $('view');
 let state = null;
 let busy = false;
 let revealed = false;
-let mode = null; // 'recover' when the restore form is showing
+let mode = null; // 'login' when the login form is showing
 let lastFormKey = null; // don't wipe a half-filled form on every poll
 
 // ---------- local key storage ----------
@@ -74,9 +74,13 @@ function joinScreen() {
     try {
       const key = generateKey();
       const token = randomToken();
-      const backup = await sealBackup({ name: name.value, token, ...key }, pass.value);
+      const loginSalt = newLoginSalt();
+      const [backup, loginKey] = await Promise.all([
+        sealBackup({ name: name.value, token, ...key }, pass.value),
+        deriveLoginKey(pass.value, loginSalt),
+      ]);
       if (!saveLocal({ name: name.value, token, ...key })) throw new Error('This browser won\'t store your key. Turn off private browsing.');
-      state = await api('/api/join', { name: name.value, token, backup });
+      state = await api('/api/join', { name: name.value, token, backup, loginSalt, loginKey });
       busy = false; draw();
     } catch (e) {
       localStorage.removeItem(STORE);
@@ -89,37 +93,43 @@ function joinScreen() {
     h('div', { class: 'card' },
       h('p', { class: 'muted' }, poolLine()),
       h('label', { for: 'name' }, 'Your name'), name,
-      h('label', { for: 'pass' }, 'Backup passphrase'), pass,
+      h('label', { for: 'pass' }, 'Passphrase'), pass,
       h('label', { for: 'pass2' }, 'Confirm passphrase'), pass2,
       btn,
       h('ul', { class: 'warn' },
         h('li', {}, 'Your secret key is made and kept on this phone.'),
-        h('li', {}, 'The passphrase restores it if you switch devices. Nobody can reset it.'),
+        h('li', {}, 'Your name and passphrase log you in on another device. Nobody can reset the passphrase.'),
         h('li', {}, 'Don\'t use private browsing.'))),
-    state.joined.length ? h('button', { class: 'link', onclick: () => { mode = 'recover'; showError(''); draw(); } }, 'Already joined? Restore your key') : null,
+    state.joined.length ? h('button', { class: 'link', onclick: () => { mode = 'login'; showError(''); draw(); } }, 'Already joined? Log in') : null,
   ];
 }
 
-function recoverScreen() {
-  const name = h('select', {}, h('option', { value: '' }, 'Pick your name'), state.joined.map((n) => h('option', { value: n }, n)));
-  const pass = h('input', { type: 'password', autocomplete: 'current-password' });
-  async function onRecover() {
+function loginScreen() {
+  const name = h('select', { id: 'login-name', autocomplete: 'username' }, h('option', { value: '' }, 'Pick your name'), state.joined.map((n) => h('option', { value: n }, n)));
+  const pass = h('input', { type: 'password', id: 'login-pass', autocomplete: 'current-password' });
+  async function onLogin() {
     showError('');
     if (!name.value) return showError('Pick your name first.');
-    btn.disabled = true; btn.textContent = 'Unlocking…';
+    if (!pass.value) return showError('Enter your passphrase.');
+    busy = true; btn.disabled = true; btn.textContent = 'Logging in…';
     try {
-      const { backup } = await api(`/api/backup/${encodeURIComponent(name.value)}`);
-      const secret = await openBackup(backup, pass.value).catch(() => { throw new Error('Wrong passphrase.'); });
+      const who = encodeURIComponent(name.value);
+      const { loginSalt } = await api(`/api/login/${who}`);
+      const loginKey = await deriveLoginKey(pass.value, loginSalt);
+      const { backup } = await api('/api/login', { name: name.value, loginKey });
+      const secret = await openBackup(backup, pass.value);
       if (!saveLocal(secret)) throw new Error('This browser won\'t store your key. Turn off private browsing.');
+      mode = null; busy = false;
       await refresh();
-    } catch (e) { btn.disabled = false; btn.textContent = 'Restore key'; showError(e.message); }
+    } catch (e) { busy = false; btn.disabled = false; btn.textContent = 'Log in'; showError(e.message); }
   }
-  const btn = h('button', { onclick: onRecover }, 'Restore key');
+  const btn = h('button', { onclick: onLogin }, 'Log in');
+  pass.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') onLogin(); });
   return [
     h('div', { class: 'card' },
-      h('p', { class: 'muted' }, 'Restore your key on this device with your passphrase.'),
-      h('label', {}, 'Your name'), name,
-      h('label', {}, 'Passphrase'), pass, btn),
+      h('p', { class: 'muted' }, 'Log in with the name and passphrase you joined with. Your key is restored on this device.'),
+      h('label', { for: 'login-name' }, 'Your name'), name,
+      h('label', { for: 'login-pass' }, 'Passphrase'), pass, btn),
     state.phase === 'join' ? h('button', { class: 'link', onclick: () => { mode = null; showError(''); draw(); } }, 'Back') : null,
   ];
 }
@@ -201,13 +211,15 @@ function draw() {
   const joinedHere = local && state.me === local.name;
 
   if (!joinedHere) {
-    const form = state.phase === 'join' && mode !== 'recover' ? 'join' : 'recover';
+    $('logout').hidden = true;
+    const form = state.phase === 'join' && mode !== 'login' ? 'join' : 'login';
     if (lastFormKey === form) return;
     lastFormKey = form;
-    $('eyebrow').textContent = form === 'join' ? 'Join' : 'Restore your key';
-    return render(...(form === 'join' ? joinScreen() : recoverScreen()));
+    $('eyebrow').textContent = form === 'join' ? 'Join' : 'Log in';
+    return render(...(form === 'join' ? joinScreen() : loginScreen()));
   }
   lastFormKey = null;
+  $('logout').hidden = false;
   const labels = { join: 'Waiting for everyone to join', shuffle: 'Round 1 · Shuffle', unlock: 'Round 2 · Unlock', done: 'Done' };
   $('eyebrow').textContent = `${local.name} · ${labels[state.phase]}`;
   if (state.phase === 'join') return render(...waitingJoin());
@@ -227,6 +239,13 @@ async function refresh() {
     draw();
   } catch (e) { showError(e.message); }
 }
+
+$('logout').addEventListener('click', () => {
+  if (!confirm('Log out on this device? You\'ll need your name and passphrase to log back in.')) return;
+  localStorage.removeItem(STORE);
+  revealed = false; mode = null; lastFormKey = null;
+  refresh();
+});
 
 refresh();
 setInterval(() => { if (!document.hidden && !revealed) refresh(); }, 5000);
