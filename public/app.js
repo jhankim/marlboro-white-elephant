@@ -71,12 +71,12 @@ function joinScreen() {
     if (!name.value) return showError('Pick your name first.');
     if (pass.value.length < 6) return showError('Use a passphrase of at least 6 characters.');
     if (pass.value !== pass2.value) return showError('Passphrases don\'t match.');
-    busy = true; btn.disabled = true; btn.textContent = 'Making your key…';
+    busy = true; btn.disabled = true; btn.textContent = 'Setting you up…';
     try {
       const key = generateKey();
       const token = randomToken();
       const backup = await sealBackup({ name: name.value, token, ...key }, pass.value);
-      if (!saveLocal({ name: name.value, token, ...key })) throw new Error('This browser won\'t store your key. Turn off private browsing.');
+      if (!saveLocal({ name: name.value, token, ...key })) throw new Error('This browser can\'t save your spot. Close the private or incognito tab and use a normal one.');
       state = await api('/api/join', { name: name.value, token, backup });
       busy = false; draw();
     } catch (e) {
@@ -90,14 +90,14 @@ function joinScreen() {
     h('div', { class: 'card' },
       h('p', { class: 'muted' }, poolLine()),
       h('label', { for: 'name' }, 'Your name'), name,
-      h('label', { for: 'pass' }, 'Backup passphrase'), pass,
+      h('label', { for: 'pass' }, 'Passphrase'), pass,
       h('label', { for: 'pass2' }, 'Confirm passphrase'), pass2,
       btn,
       h('ul', { class: 'warn' },
-        h('li', {}, 'Your secret key is made and kept on this phone.'),
-        h('li', {}, 'The passphrase restores it if you switch devices. Nobody can reset it.'),
-        h('li', {}, 'Don\'t use private browsing.'))),
-    state.joined.length ? h('button', { class: 'link', onclick: () => { mode = 'recover'; showError(''); draw(); } }, 'Already joined? Restore your key') : null,
+        h('li', {}, 'Your secret stays on this phone.'),
+        h('li', {}, 'Switching phones? Your passphrase gets you back in. It can\'t be reset, so don\'t forget it.'),
+        h('li', {}, 'Don\'t use a private or incognito tab.'))),
+    state.joined.length ? h('button', { class: 'link', onclick: () => { mode = 'recover'; showError(''); draw(); } }, 'Joined on another phone? Sign back in') : null,
   ];
 }
 
@@ -107,18 +107,18 @@ function recoverScreen() {
   async function onRecover() {
     showError('');
     if (!name.value) return showError('Pick your name first.');
-    btn.disabled = true; btn.textContent = 'Unlocking…';
+    btn.disabled = true; btn.textContent = 'Signing in…';
     try {
       const { backup } = await api(`/api/backup/${encodeURIComponent(name.value)}`);
       const secret = await openBackup(backup, pass.value).catch(() => { throw new Error('Wrong passphrase.'); });
-      if (!saveLocal(secret)) throw new Error('This browser won\'t store your key. Turn off private browsing.');
+      if (!saveLocal(secret)) throw new Error('This browser can\'t save your spot. Close the private or incognito tab and use a normal one.');
       await refresh();
-    } catch (e) { btn.disabled = false; btn.textContent = 'Restore key'; showError(e.message); }
+    } catch (e) { btn.disabled = false; btn.textContent = 'Sign in'; showError(e.message); }
   }
-  const btn = h('button', { onclick: onRecover }, 'Restore key');
+  const btn = h('button', { onclick: onRecover }, 'Sign in');
   return [
     h('div', { class: 'card' },
-      h('p', { class: 'muted' }, 'Restore your key on this device with your passphrase.'),
+      h('p', { class: 'muted' }, 'Enter the passphrase you picked when you joined.'),
       h('label', {}, 'Your name'), name,
       h('label', {}, 'Passphrase'), pass, btn),
     state.phase === 'join' ? h('button', { class: 'link', onclick: () => { mode = null; showError(''); draw(); } }, 'Back') : null,
@@ -137,12 +137,12 @@ function shuffleScreen(local) {
   const cards = h('div', { class: 'cards' }, state.deck.map(() => h('span')));
   if (!mine) {
     return [h('div', { class: 'card' },
-      h('p', { class: 'muted' }, `${state.shuffleStep} of ${state.names.length} shuffled`), cards,
-      h('p', {}, `Waiting on ${state.shuffleTurn} to shuffle.`),
-      state.names.indexOf(state.me) < state.shuffleStep ? h('p', { class: 'ok' }, 'You\'ve shuffled.') : h('p', { class: 'muted' }, 'You\'ll get a turn. Keep this page open or check back.'))];
+      h('p', { class: 'muted' }, `${state.shuffleStep} of ${state.names.length} have mixed`), cards,
+      h('p', {}, `Waiting for ${state.shuffleTurn} to take their turn.`),
+      state.names.indexOf(state.me) < state.shuffleStep ? h('p', { class: 'ok' }, 'You\'ve mixed. Nice!') : h('p', { class: 'muted' }, 'Your turn is coming. Keep this page open or check back.'))];
   }
   async function onShuffle() {
-    btn.disabled = true; btn.textContent = 'Shuffling…'; busy = true;
+    btn.disabled = true; btn.textContent = 'Mixing…'; busy = true;
     await new Promise((r) => setTimeout(r, 30)); // let the label paint before the math blocks
     try {
       const deck = lockAndShuffle(state.deck, local.e);
@@ -150,10 +150,10 @@ function shuffleScreen(local) {
     } catch (e) { showError(e.message); }
     busy = false; draw();
   }
-  const btn = h('button', { onclick: onShuffle }, 'Shuffle and lock');
+  const btn = h('button', { onclick: onShuffle }, 'Mix the envelopes');
   return [h('div', { class: 'card' },
-    h('p', { class: 'muted' }, `${state.shuffleStep} of ${state.names.length} shuffled`), cards,
-    h('p', {}, state.shuffleStep === 0 ? 'You go first. Lock and shuffle the deck.' : `${state.names[state.shuffleStep - 1]} shuffled. Your turn.`), btn)];
+    h('p', { class: 'muted' }, `${state.shuffleStep} of ${state.names.length} have mixed`), cards,
+    h('p', {}, state.shuffleStep === 0 ? 'You\'re first! Tap below to mix the envelopes.' : `${state.names[state.shuffleStep - 1]} is done. Your turn!`), btn)];
 }
 
 // Strip our layer from every other card we haven't done yet.
@@ -173,17 +173,17 @@ function unlockScreen(local) {
   const ready = done.length === state.names.length - 1;
   if (ready) return revealScreen(local);
   return [h('div', { class: 'card' },
-    h('p', { class: 'muted' }, `Unlocking your card · ${done.length} of ${others.length}`),
+    h('p', { class: 'muted' }, `Opening your envelope · ${done.length} of ${others.length} done`),
     others.map((n) => h('div', { class: 'row' }, h('span', {}, n),
-      done.includes(n) ? h('span', { class: 'ok' }, 'Done') : h('span', { class: 'muted' }, 'Waiting'))),
-    h('div', { class: 'row' }, h('span', {}, 'You'), h('span', { class: 'muted' }, 'Unlocks last')),
-    h('p', { class: 'muted' }, 'Your phone has already unlocked its layer on everyone else\'s cards.'))];
+      done.includes(n) ? h('span', { class: 'ok' }, 'Done') : h('span', { class: 'muted' }, 'Not yet'))),
+    h('div', { class: 'row' }, h('span', {}, 'You'), h('span', { class: 'muted' }, 'Opens it last')),
+    h('p', { class: 'muted' }, 'Your phone has done its part. Everyone else\'s happens when they open this page, so remind them.'))];
 }
 
 function revealScreen(local) {
   if (!revealed) {
     return [h('div', { class: 'card' },
-      h('p', {}, 'Your card is ready. Make sure nobody is looking.'),
+      h('p', {}, 'Your envelope is ready. Make sure nobody is looking!'),
       h('button', { onclick: () => { revealed = true; draw(); } }, 'Reveal my budget'))];
   }
   const value = applyKey(state.deck[state.myCard], local.d);
@@ -194,7 +194,7 @@ function revealScreen(local) {
 
   const amount = h('p', { class: 'budget' }, final);
   const banner = jackpot ? h('p', { class: 'jackpot' }, 'Jackpot! You\'re the big spender this year. Go find a gift worth stealing.') : null;
-  const note = h('p', { class: 'muted' }, budget == null ? 'Something went wrong decoding your card.' : 'Unlocked on this device only. Keep it secret.');
+  const note = h('p', { class: 'muted' }, budget == null ? 'We couldn\'t open your envelope. Let the organizer know.' : 'Only this phone can see this. Keep it secret!');
   const card = h('div', { class: 'card', style: 'text-align:center' },
     h('p', { class: 'muted' }, 'Your budget'), amount, banner, note,
     h('button', { class: 'secondary', onclick: () => { revealed = false; revealPlayed = false; draw(); } }, 'Hide'));
@@ -202,7 +202,7 @@ function revealScreen(local) {
   // Play once per reveal; a redraw (like switching back to the tab) just shows the result.
   if (!revealPlayed && budget != null) {
     revealPlayed = true;
-    spinReveal(amount, state.deck[state.myCard], final, () => {
+    spinReveal(amount, state.budgets, final, () => {
       if (banner) banner.classList.add('show');
       if (jackpot) confetti();
     });
@@ -213,39 +213,39 @@ function revealScreen(local) {
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Start on the first digits of the card's real locked number, spin them like slot reels,
-// slow down, then land on the amount.
-function spinReveal(el, lockedHex, final, done) {
+// A slot-machine reel of the amounts in play scrolls past, slows down and stops on yours.
+// The reel only uses the public list of amounts, so it gives nothing away.
+function spinReveal(el, budgets, final, done) {
   if (reducedMotion()) { done(); return; }
-  const digits = '0123456789abcdef';
-  const width = 6;
-  let shown = lockedHex.slice(0, width).padEnd(width, '0');
-  el.classList.add('spinning');
-  el.textContent = shown;
-  const start = performance.now();
-  const total = 1800;
-  let last = 0;
-  function frame(now) {
-    const t = now - start;
-    if (t >= total) {
-      el.classList.remove('spinning');
-      el.textContent = final;
-      el.classList.add('landed');
-      done();
-      return;
-    }
-    // Ticks get further apart as the reels slow down.
-    const gap = 40 + 220 * (t / total) ** 2;
-    if (now - last >= gap) {
-      last = now;
-      // Reels stop left to right over the last third.
-      const stopped = Math.floor(Math.max(0, (t / total - 0.66) / 0.34) * width);
-      shown = shown.slice(0, stopped) + [...shown.slice(stopped)].map(() => digits[Math.floor(Math.random() * 16)]).join('');
-      el.textContent = shown;
-    }
-    requestAnimationFrame(frame);
+  const amounts = [...new Set(budgets)].map((b) => `$${b}`);
+  const strip = [];
+  let prev = null;
+  for (let i = 0; i < 36; i++) {
+    // Mix the amounts, avoiding the same one twice in a row when there's a choice.
+    const pool = amounts.length > 1 ? amounts.filter((a) => a !== prev) : amounts;
+    prev = pool[Math.floor(Math.random() * pool.length)];
+    strip.push(prev);
   }
-  requestAnimationFrame(frame);
+  if (strip[strip.length - 1] === final && amounts.length > 1) strip.pop();
+  strip.push(final);
+
+  const reel = h('span', { class: 'reel-strip' }, strip.map((a) => h('span', {}, a)));
+  el.replaceChildren(h('span', { class: 'reel' }, reel));
+  // Spin at full speed for the first part, then ease to a stop on the last amount.
+  const end = (strip.length - 1) * 1.2;
+  const anim = reel.animate(
+    [
+      { transform: 'translateY(0)', offset: 0, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
+      { transform: `translateY(-${end * 0.7}em)`, offset: 0.5, easing: 'cubic-bezier(0, 0, 0.2, 1)' },
+      { transform: `translateY(-${end}em)`, offset: 1 },
+    ],
+    { duration: 2600, fill: 'forwards' }
+  );
+  anim.onfinish = () => {
+    el.textContent = final;
+    el.classList.add('landed');
+    done();
+  };
 }
 
 function confetti() {
@@ -296,11 +296,11 @@ function draw() {
     const form = state.phase === 'join' && mode !== 'recover' ? 'join' : 'recover';
     if (lastFormKey === form) return;
     lastFormKey = form;
-    $('eyebrow').textContent = form === 'join' ? 'Join' : 'Restore your key';
+    $('eyebrow').textContent = form === 'join' ? 'Join' : 'Sign back in';
     return render(...(form === 'join' ? joinScreen() : recoverScreen()));
   }
   lastFormKey = null;
-  const labels = { join: 'Waiting for everyone to join', shuffle: 'Round 1 · Shuffle', unlock: 'Round 2 · Unlock', done: 'Done' };
+  const labels = { join: 'Step 1 of 3 · Waiting for everyone to join', shuffle: 'Step 2 of 3 · Mixing the envelopes', unlock: 'Step 3 of 3 · Opening the envelopes', done: 'Done' };
   $('eyebrow').textContent = `${local.name} · ${labels[state.phase]}`;
   if (state.phase === 'join') return render(...waitingJoin());
   if (state.phase === 'shuffle') return render(...shuffleScreen(local));
