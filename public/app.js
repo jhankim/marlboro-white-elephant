@@ -193,7 +193,7 @@ function revealScreen(local) {
   const final = budget == null ? '??' : `$${budget}`;
 
   const amount = h('p', { class: 'budget' }, final);
-  const banner = jackpot ? h('p', { class: 'jackpot' }, 'You\'ve been chosen as the gold buyer! Enjoy the shopping.') : null;
+  const banner = jackpot ? h('p', { class: 'jackpot' }, 'Jackpot! You\'re the big spender this year. Go find a gift worth stealing.') : null;
   const note = h('p', { class: 'muted' }, budget == null ? 'Something went wrong decoding your card.' : 'Unlocked on this device only. Keep it secret.');
   const card = h('div', { class: 'card', style: 'text-align:center' },
     h('p', { class: 'muted' }, 'Your budget'), amount, banner, note,
