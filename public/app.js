@@ -7,6 +7,7 @@ const view = $('view');
 let state = null;
 let busy = false;
 let revealed = false;
+let revealPlayed = false; // the spin and confetti run once per reveal
 let mode = null; // 'recover' when the restore form is showing
 let lastFormKey = null; // don't wipe a half-filled form on every poll
 
@@ -187,11 +188,102 @@ function revealScreen(local) {
   }
   const value = applyKey(state.deck[state.myCard], local.d);
   const budget = decodeCard(value, state.budgets);
-  return [h('div', { class: 'card', style: 'text-align:center' },
-    h('p', { class: 'muted' }, 'Your budget'),
-    h('p', { class: 'budget' }, budget == null ? '??' : `$${budget}`),
-    h('p', { class: 'muted' }, budget == null ? 'Something went wrong decoding your card.' : 'Unlocked on this device only. Keep it secret.'),
-    h('button', { class: 'secondary', onclick: () => { revealed = false; draw(); } }, 'Hide'))];
+  const top = Math.max(...state.budgets);
+  const jackpot = budget === top && state.budgets.filter((b) => b === top).length === 1;
+  const final = budget == null ? '??' : `$${budget}`;
+
+  const amount = h('p', { class: 'budget' }, final);
+  const banner = jackpot ? h('p', { class: 'jackpot' }, 'You\'ve been chosen as the gold buyer! Enjoy the shopping.') : null;
+  const note = h('p', { class: 'muted' }, budget == null ? 'Something went wrong decoding your card.' : 'Unlocked on this device only. Keep it secret.');
+  const card = h('div', { class: 'card', style: 'text-align:center' },
+    h('p', { class: 'muted' }, 'Your budget'), amount, banner, note,
+    h('button', { class: 'secondary', onclick: () => { revealed = false; revealPlayed = false; draw(); } }, 'Hide'));
+
+  // Play once per reveal; a redraw (like switching back to the tab) just shows the result.
+  if (!revealPlayed && budget != null) {
+    revealPlayed = true;
+    spinReveal(amount, state.deck[state.myCard], final, () => {
+      if (banner) banner.classList.add('show');
+      if (jackpot) confetti();
+    });
+    if (banner) banner.classList.add('pending');
+  } else if (banner) banner.classList.add('show');
+  return [card];
+}
+
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Start on the first digits of the card's real locked number, spin them like slot reels,
+// slow down, then land on the amount.
+function spinReveal(el, lockedHex, final, done) {
+  if (reducedMotion()) { done(); return; }
+  const digits = '0123456789abcdef';
+  const width = 6;
+  let shown = lockedHex.slice(0, width).padEnd(width, '0');
+  el.classList.add('spinning');
+  el.textContent = shown;
+  const start = performance.now();
+  const total = 1800;
+  let last = 0;
+  function frame(now) {
+    const t = now - start;
+    if (t >= total) {
+      el.classList.remove('spinning');
+      el.textContent = final;
+      el.classList.add('landed');
+      done();
+      return;
+    }
+    // Ticks get further apart as the reels slow down.
+    const gap = 40 + 220 * (t / total) ** 2;
+    if (now - last >= gap) {
+      last = now;
+      // Reels stop left to right over the last third.
+      const stopped = Math.floor(Math.max(0, (t / total - 0.66) / 0.34) * width);
+      shown = shown.slice(0, stopped) + [...shown.slice(stopped)].map(() => digits[Math.floor(Math.random() * 16)]).join('');
+      el.textContent = shown;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+function confetti() {
+  if (reducedMotion()) return;
+  const canvas = h('canvas', { class: 'confetti', 'aria-hidden': 'true' });
+  document.body.append(canvas);
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = (canvas.width = innerWidth * dpr);
+  const H = (canvas.height = innerHeight * dpr);
+  const colors = ['#f5c542', '#e8a317', '#ffe08a', '#d4af37', '#ffffff', '#ff6b6b', '#4dabf7'];
+  const pieces = Array.from({ length: 160 }, () => ({
+    x: W / 2 + (Math.random() - 0.5) * W * 0.3,
+    y: H * 0.35,
+    vx: (Math.random() - 0.5) * 16 * dpr,
+    vy: (-Math.random() * 14 - 6) * dpr,
+    size: (5 + Math.random() * 6) * dpr,
+    rot: Math.random() * Math.PI,
+    spin: (Math.random() - 0.5) * 0.3,
+    color: colors[Math.floor(Math.random() * colors.length)],
+  }));
+  const start = performance.now();
+  function frame(now) {
+    ctx.clearRect(0, 0, W, H);
+    for (const p of pieces) {
+      p.vy += 0.35 * dpr;
+      p.vx *= 0.99;
+      p.x += p.vx; p.y += p.vy; p.rot += p.spin;
+      ctx.save();
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+    }
+    if (now - start < 4000) requestAnimationFrame(frame);
+    else canvas.remove();
+  }
+  requestAnimationFrame(frame);
 }
 
 // ---------- main loop ----------
