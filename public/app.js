@@ -202,7 +202,7 @@ function revealScreen(local) {
   // Play once per reveal; a redraw (like switching back to the tab) just shows the result.
   if (!revealPlayed && budget != null) {
     revealPlayed = true;
-    spinReveal(amount, state.deck[state.myCard], final, () => {
+    spinReveal(amount, state.budgets, final, () => {
       if (banner) banner.classList.add('show');
       if (jackpot) confetti();
     });
@@ -213,39 +213,39 @@ function revealScreen(local) {
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Start on the first digits of the card's real locked number, spin them like slot reels,
-// slow down, then land on the amount.
-function spinReveal(el, lockedHex, final, done) {
+// A slot-machine reel of the amounts in play scrolls past, slows down and stops on yours.
+// The reel only uses the public list of amounts, so it gives nothing away.
+function spinReveal(el, budgets, final, done) {
   if (reducedMotion()) { done(); return; }
-  const digits = '0123456789abcdef';
-  const width = 6;
-  let shown = lockedHex.slice(0, width).padEnd(width, '0');
-  el.classList.add('spinning');
-  el.textContent = shown;
-  const start = performance.now();
-  const total = 1800;
-  let last = 0;
-  function frame(now) {
-    const t = now - start;
-    if (t >= total) {
-      el.classList.remove('spinning');
-      el.textContent = final;
-      el.classList.add('landed');
-      done();
-      return;
-    }
-    // Ticks get further apart as the reels slow down.
-    const gap = 40 + 220 * (t / total) ** 2;
-    if (now - last >= gap) {
-      last = now;
-      // Reels stop left to right over the last third.
-      const stopped = Math.floor(Math.max(0, (t / total - 0.66) / 0.34) * width);
-      shown = shown.slice(0, stopped) + [...shown.slice(stopped)].map(() => digits[Math.floor(Math.random() * 16)]).join('');
-      el.textContent = shown;
-    }
-    requestAnimationFrame(frame);
+  const amounts = [...new Set(budgets)].map((b) => `$${b}`);
+  const strip = [];
+  let prev = null;
+  for (let i = 0; i < 36; i++) {
+    // Mix the amounts, avoiding the same one twice in a row when there's a choice.
+    const pool = amounts.length > 1 ? amounts.filter((a) => a !== prev) : amounts;
+    prev = pool[Math.floor(Math.random() * pool.length)];
+    strip.push(prev);
   }
-  requestAnimationFrame(frame);
+  if (strip[strip.length - 1] === final && amounts.length > 1) strip.pop();
+  strip.push(final);
+
+  const reel = h('span', { class: 'reel-strip' }, strip.map((a) => h('span', {}, a)));
+  el.replaceChildren(h('span', { class: 'reel' }, reel));
+  // Spin at full speed for the first part, then ease to a stop on the last amount.
+  const end = (strip.length - 1) * 1.2;
+  const anim = reel.animate(
+    [
+      { transform: 'translateY(0)', offset: 0, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
+      { transform: `translateY(-${end * 0.7}em)`, offset: 0.5, easing: 'cubic-bezier(0, 0, 0.2, 1)' },
+      { transform: `translateY(-${end}em)`, offset: 1 },
+    ],
+    { duration: 2600, fill: 'forwards' }
+  );
+  anim.onfinish = () => {
+    el.textContent = final;
+    el.classList.add('landed');
+    done();
+  };
 }
 
 function confetti() {
