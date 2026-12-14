@@ -46,7 +46,7 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 const showError = (msg) => { $('error').textContent = msg || ''; };
-function render(...nodes) { view.replaceChildren(...nodes); }
+function render(...nodes) { view.replaceChildren(...nodes.filter((n) => n != null)); }
 
 // ---------- screens ----------
 function poolLine() {
