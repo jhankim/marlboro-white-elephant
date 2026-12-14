@@ -4,19 +4,21 @@ A secret budget draw for a white elephant game. Each person ends up with one bud
 
 ## How it works (the simple version)
 
-Picture each budget written on a slip of paper and put in its own box. There is one box per person.
+Picture each budget written on a slip of paper and sealed in its own envelope. There is one envelope per person.
 
-1. **Everyone gets a padlock.** When you join, your phone makes you a padlock and a key that only you have. Your passphrase is a spare copy of that key, so you can get it back if you switch phones.
-2. **Everyone locks and shuffles.** One at a time, each person snaps their padlock onto every box and shuffles the boxes. After everyone has had a turn, every box has everyone's padlock on it, and nobody knows which box holds which budget. Not even the last person to shuffle, because they can't see inside.
-3. **The boxes get handed out.** Box 1 goes to the first person, box 2 to the second, and so on.
-4. **Everyone takes their padlock off the other boxes.** Your phone removes your padlock from every box except your own. These are special padlocks: they come off in any order, even when they're stacked.
-5. **You open your own box.** Once everyone else has taken their padlock off your box, only yours is left. Your phone opens it, and only you see your budget.
+**Step 1: Join.** You pick your name and a passphrase. Your phone makes you a personal seal that only you can break. The passphrase is a spare copy of it, so you can sign back in if you switch phones.
 
-The server is like a table where the boxes sit between turns. It never has a key, so it can't look inside either.
+**Step 2: Mix the envelopes.** One at a time, each person adds their own seal to every envelope and mixes them up. When it's your turn, you tap "Mix the envelopes". After everyone has had a turn, every envelope carries everyone's seal, and nobody knows which envelope holds which budget. Not even the last person to mix, because nobody can see inside.
+
+**Step 3: Open the envelopes.** Envelope 1 goes to the first person, envelope 2 to the second, and so on. Your phone breaks your seal on everyone else's envelope, and it does this on its own whenever you open the page. These are special seals: they come off in any order. So if you're waiting on someone, remind them to open the app.
+
+**Reveal.** Once everyone else has broken their seal on your envelope, only yours is left. Your phone breaks it, and only you see your budget.
+
+The server is like a table where the envelopes sit between turns. It can't break any seal, so it can't look inside either.
 
 ## Under the hood
 
-The padlocks are SRA "mental poker" encryption: each player raises every card to their secret exponent modulo a large prime, and these layers can be removed in any order. Each player's key lives in the browser's localStorage. The server stores a copy of it encrypted with the player's passphrase (PBKDF2, then AES-GCM).
+The seals are SRA "mental poker" encryption: each player raises every card (envelope) to their secret exponent modulo a large prime, and these layers can be removed in any order. Each player's key lives in the browser's localStorage. The server stores a copy of it encrypted with the player's passphrase (PBKDF2, then AES-GCM).
 
 Players shuffle in the order listed in the config. Card `i` belongs to `names[i]`. Each card is encoded as `(budget*10 + index + 2)^2 mod p` in the RFC 3526 2048-bit group. Every card has a different value even when two budgets match, and each value is a quadratic residue, which closes the residuosity leak in plain SRA.
 
@@ -75,7 +77,7 @@ Keep the app at a single machine, because SQLite lives on one volume.
 
 ## If someone loses their key
 
-- **They remember their passphrase:** they choose "Already joined? Restore your key" on any device.
+- **They remember their passphrase:** they choose "Joined on another phone? Sign back in" on any device.
 - **They forgot it:** reset the draw and everyone joins again. The reset reveals nothing.
 
 ```sh
@@ -94,6 +96,6 @@ curl -X POST https://<app>.fly.dev/api/admin/reset -H "x-admin-secret: $ADMIN_SE
   | 6 characters of any kind | 7 × 10¹¹ | ~1.5 years |
   | 12 lowercase letters | 10¹⁷ | ~200,000 years |
 
-  These are rough estimates. Ten rented cards are ten times faster. Predictable choices fall much sooner, because attackers try them first: a word plus a number, or a name plus a birth year, can take minutes. A longer passphrase that isn't based on personal details is much safer.
+  These are rough estimates. Ten rented graphics cards are ten times faster. Predictable choices fall much sooner, because attackers try them first: a word plus a number, or a name plus a birth year, can take minutes. A longer passphrase that isn't based on personal details is much safer.
 - The operator serves the client JavaScript. If the group wants to check it, they can compare the files the app serves against this repo.
 - A player who cheats by posting garbage can stall the draw but can't learn anyone else's budget.
