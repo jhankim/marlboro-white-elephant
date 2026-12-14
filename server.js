@@ -8,7 +8,18 @@ import { initialDeck, isValidCard } from './public/sra.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(fs.readFileSync(process.env.CONFIG_PATH || path.join(__dirname, 'config.json'), 'utf8'));
-const { title, names, budgets, buyIn } = config;
+
+// Environment variables override config.json, so real names and amounts can stay out of git.
+const env = process.env;
+const list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
+const toInt = (s, what) => {
+  if (!/^\s*\d+\s*$/.test(s)) throw new Error(`config: ${what} must be whole numbers, got "${s}"`);
+  return Number(s);
+};
+const title = env.DRAW_TITLE || config.title;
+const names = env.DRAW_NAMES ? list(env.DRAW_NAMES) : config.names;
+const budgets = env.DRAW_BUDGETS ? list(env.DRAW_BUDGETS).map((b) => toInt(b, 'DRAW_BUDGETS')) : config.budgets;
+const buyIn = env.DRAW_BUY_IN ? toInt(env.DRAW_BUY_IN, 'DRAW_BUY_IN') : config.buyIn;
 const N = names.length;
 
 if (N < 2 || new Set(names).size !== N) throw new Error('config: names must be unique, at least 2');
@@ -29,7 +40,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS draw (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     deck TEXT NOT NULL,
-    shuffle_step INTEGER NOT NULL DEFAULT 0
+    shuffle_step INTEGER NOT NULL DEFAULT 0,
+    config_hash TEXT
   );
   CREATE TABLE IF NOT EXISTS players (
     name TEXT PRIMARY KEY,
@@ -44,12 +56,38 @@ db.exec(`
   );
 `);
 
-function initDraw() {
-  db.prepare('INSERT OR IGNORE INTO draw (id, deck, shuffle_step) VALUES (1, ?, 0)').run(JSON.stringify(initialDeck(budgets)));
-}
-initDraw();
-
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// The deck is built from names and budgets once, when the draw starts. Remember which config
+// built it, so an edited config.json starts a fresh draw instead of dealing cards that no
+// longer decode.
+if (!db.prepare('PRAGMA table_info(draw)').all().some((c) => c.name === 'config_hash')) {
+  db.exec('ALTER TABLE draw ADD COLUMN config_hash TEXT');
+}
+const configHash = sha256(JSON.stringify({ names, budgets }));
+
+function initDraw() {
+  db.prepare('INSERT OR IGNORE INTO draw (id, deck, shuffle_step, config_hash) VALUES (1, ?, 0, ?)')
+    .run(JSON.stringify(initialDeck(budgets)), configHash);
+}
+
+// Clear every table: players, unlocks, the deck and anything else tied to this draw.
+function resetDraw() {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
+  db.transaction(() => {
+    for (const { name } of tables) db.exec(`DELETE FROM "${name}"`);
+    initDraw();
+  })();
+}
+
+initDraw();
+const stored = db.prepare('SELECT config_hash FROM draw WHERE id = 1').get();
+if (stored.config_hash !== configHash) {
+  console.log(stored.config_hash
+    ? 'config.json changed since this draw started (names or budgets). Starting a fresh draw; everyone joins again.'
+    : 'This draw was started before the server tracked config changes. Starting a fresh draw; everyone joins again.');
+  resetDraw();
+}
 
 function loadState() {
   const draw = db.prepare('SELECT deck, shuffle_step FROM draw WHERE id = 1').get();
@@ -176,8 +214,7 @@ app.post('/api/unlock', (req, res) => {
 app.post('/api/admin/reset', (req, res) => {
   const secret = process.env.ADMIN_SECRET;
   if (!secret || req.get('x-admin-secret') !== secret) return res.status(403).json({ error: 'Forbidden' });
-  db.exec('DELETE FROM unlocks; DELETE FROM players; DELETE FROM draw;');
-  initDraw();
+  resetDraw();
   res.json({ ok: true });
 });
 
