@@ -33,3 +33,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .link { background: none; color: var(--muted); font-weight: 400; text-decoration: underline; padding: 8px; margin-top: 4px; }
 footer { max-width: 420px; margin: 0 auto; padding: 0 20px 32px; text-align: center; font-size: 13px; color: var(--muted); }
 footer a { color: inherit; }
+.budget.spinning { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 2px; color: var(--muted); }
+.budget.landed { animation: land 0.45s ease-out; }
+@keyframes land { 0% { transform: scale(0.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.jackpot { font-size: 18px; font-weight: 700; color: #b8860b; margin: 4px 0 8px; }
+@media (prefers-color-scheme: dark) { .jackpot { color: #f5c542; } }
+.jackpot.pending { display: none; }
+.jackpot.pending.show, .jackpot.show { display: block; animation: land 0.45s ease-out; }
+.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 10; }
+@media (prefers-reduced-motion: reduce) { .budget.landed, .jackpot.show { animation: none; } }
