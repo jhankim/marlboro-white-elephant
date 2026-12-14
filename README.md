@@ -85,6 +85,15 @@ curl -X POST https://<app>.fly.dev/api/admin/reset -H "x-admin-secret: $ADMIN_SE
 ## Trust notes
 
 - The server operator sees only ciphertext, the join order and the turn progress.
-- The key backups are protected by each person's passphrase. A weak passphrase could be cracked offline by whoever holds the database. The app requires at least 6 characters, which is short enough to brute-force. Anyone can download a backup from `/api/backup/<name>`, so a player who cracks another player's passphrase can learn that player's budget.
+- The key backups are protected by each person's passphrase. Anyone can download a backup from `/api/backup/<name>` and guess passphrases on their own computer as fast as it allows, so a player who cracks another player's passphrase can learn that player's budget. The app requires at least 6 characters. Each guess costs 600,000 rounds of PBKDF2-SHA256, and one high-end gaming graphics card manages roughly 15,000 guesses a second. Trying every possible passphrase takes about:
+
+  | Passphrase | Possibilities | Time on one graphics card |
+  |---|---|---|
+  | 6 lowercase letters | 3 × 10⁸ | ~6 hours |
+  | 6 lowercase letters and digits | 2 × 10⁹ | ~2 days |
+  | 6 characters of any kind | 7 × 10¹¹ | ~1.5 years |
+  | 12 lowercase letters | 10¹⁷ | ~200,000 years |
+
+  These are rough estimates. Ten rented cards are ten times faster. Predictable choices fall much sooner, because attackers try them first: a word plus a number, or a name plus a birth year, can take minutes. A longer passphrase that isn't based on personal details is much safer.
 - The operator serves the client JavaScript. If the group wants to check it, they can compare the files the app serves against this repo.
 - A player who cheats by posting garbage can stall the draw but can't learn anyone else's budget.
