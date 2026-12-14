@@ -2,16 +2,23 @@
 
 A secret budget draw for a white elephant game. Each person ends up with one budget from the pool, and nobody can see who got which amount. That includes whoever runs the server.
 
-The cards are dealt with SRA "mental poker." Every player puts their own layer of encryption on the deck and shuffles it, so no single player knows the final order. Then everyone removes their layer from the other players' cards. Each person removes the last layer from their own card in their browser. The server only stores and relays ciphertext.
+## How it works (the simple version)
 
-## How it works
+Picture each budget written on a slip of paper and put in its own box. There is one box per person.
 
-1. **Join:** each person picks their name and sets a backup passphrase. Their browser generates a secret key and keeps it in localStorage. The server stores a copy of the key encrypted with the passphrase (PBKDF2 then AES-GCM), so a lost phone doesn't stall the draw.
-2. **Round 1, shuffle:** players take turns in the order listed in `config.json`. On each turn, the browser locks every card with the player's key and reshuffles.
-3. **Round 2, unlock:** whenever a player opens the page, it removes their layer from everyone else's card. Order doesn't matter, because the encryption is commutative.
-4. **Reveal:** once every other player has unlocked a card, its owner removes the last layer on their own device and sees their budget.
+1. **Everyone gets a padlock.** When you join, your phone makes you a padlock and a key that only you have. Your passphrase is a spare copy of that key, so you can get it back if you switch phones.
+2. **Everyone locks and shuffles.** One at a time, each person snaps their padlock onto every box and shuffles the boxes. After everyone has had a turn, every box has everyone's padlock on it, and nobody knows which box holds which budget. Not even the last person to shuffle, because they can't see inside.
+3. **The boxes get handed out.** Box 1 goes to the first person, box 2 to the second, and so on.
+4. **Everyone takes their padlock off the other boxes.** Your phone removes your padlock from every box except your own. These are special padlocks: they come off in any order, even when they're stacked.
+5. **You open your own box.** Once everyone else has taken their padlock off your box, only yours is left. Your phone opens it, and only you see your budget.
 
-Card `i` belongs to `names[i]`. Each card is encoded as `(budget*10 + index + 2)^2 mod p` in the RFC 3526 2048-bit group. Every card has a different value even when two budgets match, and each value is a quadratic residue, which closes the residuosity leak in plain SRA.
+The server is like a table where the boxes sit between turns. It never has a key, so it can't look inside either.
+
+## Under the hood
+
+The padlocks are SRA "mental poker" encryption: each player raises every card to their secret exponent modulo a large prime, and these layers can be removed in any order. Each player's key lives in the browser's localStorage. The server stores a copy of it encrypted with the player's passphrase (PBKDF2, then AES-GCM).
+
+Players shuffle in the order listed in the config. Card `i` belongs to `names[i]`. Each card is encoded as `(budget*10 + index + 2)^2 mod p` in the RFC 3526 2048-bit group. Every card has a different value even when two budgets match, and each value is a quadratic residue, which closes the residuosity leak in plain SRA.
 
 ## Configure
 
@@ -78,6 +85,6 @@ curl -X POST https://<app>.fly.dev/api/admin/reset -H "x-admin-secret: $ADMIN_SE
 ## Trust notes
 
 - The server operator sees only ciphertext, the join order and the turn progress.
-- The key backups are protected by each person's passphrase. A weak passphrase could be cracked offline by whoever holds the database, The app requires at least 6 characters, which is short enough to brute-force. Anyone can download a backup from `/api/backup/<name>`, so a player who cracks another player's passphrase can learn that player's budget.
+- The key backups are protected by each person's passphrase. A weak passphrase could be cracked offline by whoever holds the database. The app requires at least 6 characters, which is short enough to brute-force. Anyone can download a backup from `/api/backup/<name>`, so a player who cracks another player's passphrase can learn that player's budget.
 - The operator serves the client JavaScript. If the group wants to check it, they can compare the files the app serves against this repo.
 - A player who cheats by posting garbage can stall the draw but can't learn anyone else's budget.

@@ -31,3 +31,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 .budget { font-size: 56px; font-weight: 700; text-align: center; margin: 8px 0; letter-spacing: -1px; }
 .warn { font-size: 13px; color: var(--muted); padding-left: 18px; margin: 12px 0 0; }
 .link { background: none; color: var(--muted); font-weight: 400; text-decoration: underline; padding: 8px; margin-top: 4px; }
+footer { max-width: 420px; margin: 0 auto; padding: 0 20px 32px; text-align: center; font-size: 13px; color: var(--muted); }
+footer a { color: inherit; }
