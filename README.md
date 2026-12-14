@@ -81,7 +81,7 @@ Keep the app at a single machine, because SQLite lives on one volume.
 - **They forgot it:** reset the draw and everyone joins again. The reset reveals nothing.
 
 ```sh
-curl -X POST https://<app>.fly.dev/api/admin/reset -H "x-admin-secret: $ADMIN_SECRET"
+curl -X POST https://marlboro-white-elephant.fly.dev/api/admin/reset -H "x-admin-secret: $ADMIN_SECRET"
 ```
 
 ## Trust notes

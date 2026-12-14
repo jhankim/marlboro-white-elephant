@@ -1,5 +1,4 @@
-# Change `app` to a unique name before the first deploy.
-app = "budget-draw"
+app = "marlboro-white-elephant"
 primary_region = "ewr"
 
 [build]
