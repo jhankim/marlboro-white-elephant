@@ -8,7 +8,18 @@ import { initialDeck, isValidCard } from './public/sra.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(fs.readFileSync(process.env.CONFIG_PATH || path.join(__dirname, 'config.json'), 'utf8'));
-const { title, names, budgets, buyIn } = config;
+
+// Environment variables override config.json, so real names and amounts can stay out of git.
+const env = process.env;
+const list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
+const toInt = (s, what) => {
+  if (!/^\s*\d+\s*$/.test(s)) throw new Error(`config: ${what} must be whole numbers, got "${s}"`);
+  return Number(s);
+};
+const title = env.DRAW_TITLE || config.title;
+const names = env.DRAW_NAMES ? list(env.DRAW_NAMES) : config.names;
+const budgets = env.DRAW_BUDGETS ? list(env.DRAW_BUDGETS).map((b) => toInt(b, 'DRAW_BUDGETS')) : config.budgets;
+const buyIn = env.DRAW_BUY_IN ? toInt(env.DRAW_BUY_IN, 'DRAW_BUY_IN') : config.buyIn;
 const N = names.length;
 
 if (N < 2 || new Set(names).size !== N) throw new Error('config: names must be unique, at least 2');

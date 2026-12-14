@@ -9,13 +9,22 @@ The cards are dealt with SRA "mental poker." Every player puts their own layer o
 1. **Join:** each person picks their name and sets a backup passphrase. Their browser generates a secret key and keeps it in localStorage. The server stores a copy of the key encrypted with the passphrase (PBKDF2 then AES-GCM), so a lost phone doesn't stall the draw.
 2. **Round 1, shuffle:** players take turns in the order listed in `config.json`. On each turn, the browser locks every card with the player's key and reshuffles.
 3. **Round 2, unlock:** whenever a player opens the page, it removes their layer from everyone else's card. Order doesn't matter, because the encryption is commutative.
-4. **Reveal:** once the other 5 players have unlocked a card, its owner removes the last layer on their own device and sees their budget.
+4. **Reveal:** once every other player has unlocked a card, its owner removes the last layer on their own device and sees their budget.
 
 Card `i` belongs to `names[i]`. Each card is encoded as `(budget*10 + index + 2)^2 mod p` in the RFC 3526 2048-bit group. Every card has a different value even when two budgets match, and each value is a quadratic residue, which closes the residuosity leak in plain SRA.
 
 ## Configure
 
-Edit `config.json`:
+The real names and amounts go in environment variables, so they never land in this repo:
+
+| Variable | Example | Overrides |
+|---|---|---|
+| `DRAW_NAMES` | `Alex,Sam,Jordan` | `names` |
+| `DRAW_BUDGETS` | `50,35,35` | `budgets` |
+| `DRAW_BUY_IN` | `40` | `buyIn` |
+| `DRAW_TITLE` | `Office white elephant` | `title` |
+
+Names and budgets are comma-separated. Any variable that isn't set falls back to `config.json`, which holds placeholders:
 
 ```json
 {
@@ -28,13 +37,21 @@ Edit `config.json`:
 
 Give `budgets` one amount per name. Their order doesn't matter. `buyIn` is optional. When it is set, the server refuses to start unless the budgets add up to `buyIn` times the number of people. The join screen shows the buy-in, the pool, and a jackpot when one budget is the single highest.
 
-Changing `names` or `budgets` after the draw has started resets it when the server restarts: everyone joins again, and the server logs that it did so. The cards are built from those values, so a draw dealt under the old ones could not be revealed. Changing `title` or `buyIn` alone keeps the draw.
+Changing the names or budgets (in the environment or `config.json`) after the draw has started resets it when the server restarts: everyone joins again, and the server logs that it did so. The cards are built from those values, so a draw dealt under the old ones could not be revealed. Changing `title` or `buyIn` alone keeps the draw.
+
+On Fly.io, set them as secrets so they stay out of `fly.toml` too:
+
+```sh
+fly secrets set DRAW_NAMES="Alex,Sam,Jordan" DRAW_BUDGETS="50,35,35" DRAW_BUY_IN=40
+```
+
+For local runs, put the same lines in a `.env` file (`DRAW_NAMES=Alex,Sam,Jordan` and so on). `npm run dev` loads it, and git and Docker ignore it.
 
 ## Run locally
 
 ```sh
 npm install
-npm test        # full 6-player draw against a temp DB
+npm test        # full draw for everyone in config.json, against a temp DB
 npm run dev     # http://localhost:8080
 ```
 
