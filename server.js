@@ -147,8 +147,12 @@ function publicState(req) {
     version,
     shuffleStep: s.shuffleStep,
     shuffled: s.shuffled, // who has mixed, in the order they did
-    // Kept for pages still running the old script: the first name on the list that hasn't mixed.
-    shuffleTurn: s.phase === 'shuffle' ? names.find((n) => !s.shuffled.includes(n)) : null,
+    // For pages still running the script from before any-order mixing, which show their
+    // "Mix the envelopes" button only when shuffleTurn is them: tell each person who hasn't
+    // mixed that it's their turn, so their old button works without a refresh.
+    shuffleTurn: s.phase !== 'shuffle' ? null
+      : me && !s.shuffled.includes(me) ? me
+      : names.find((n) => !s.shuffled.includes(n)),
     deck: s.deck,
     unlocks: s.unlocks,
     me,
@@ -194,7 +198,7 @@ app.post('/api/shuffle', (req, res) => {
     const s = loadState();
     if (s.phase !== 'shuffle') return [409, { error: 'Not in shuffle phase' }];
     if (s.shuffled.includes(me)) return [409, { error: 'You already mixed' }];
-    if (step !== s.shuffleStep) return [409, { error: 'Someone else just mixed, retry' }];
+    if (step !== s.shuffleStep) return [409, { error: 'Someone else just mixed. Wait a few seconds, then tap again (or refresh the page).' }];
     if (!Array.isArray(deck) || deck.length !== N || !deck.every(isValidCard) || new Set(deck).size !== N) {
       return [400, { error: 'Bad deck' }];
     }
