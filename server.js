@@ -54,6 +54,10 @@ db.exec(`
     by_name TEXT NOT NULL,
     PRIMARY KEY (card, by_name)
   );
+  CREATE TABLE IF NOT EXISTS shuffles (
+    name TEXT PRIMARY KEY,
+    step INTEGER NOT NULL
+  );
 `);
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -89,9 +93,26 @@ if (stored.config_hash !== configHash) {
   resetDraw();
 }
 
+// Draws started before mixing could happen in any order went down the names list, so the
+// first shuffle_step names have mixed. Record them, so those draws carry on.
+{
+  const { shuffle_step: step } = db.prepare('SELECT shuffle_step FROM draw WHERE id = 1').get();
+  const recorded = db.prepare('SELECT COUNT(*) AS n FROM shuffles').get().n;
+  if (recorded < step) {
+    const add = db.prepare('INSERT OR IGNORE INTO shuffles (name, step) VALUES (?, ?)');
+    db.transaction(() => { for (let i = 0; i < step; i++) add.run(names[i], i); })();
+    console.log(`Recorded the first ${step} players in the list as having mixed.`);
+  }
+}
+
+// Changes whenever the page's files change, so open pages can reload after a deploy.
+const version = sha256(['index.html', 'app.js', 'sra.js', 'backup.js', 'style.css']
+  .map((f) => fs.readFileSync(path.join(__dirname, 'public', f), 'utf8')).join('\n')).slice(0, 12);
+
 function loadState() {
   const draw = db.prepare('SELECT deck, shuffle_step FROM draw WHERE id = 1').get();
   const joined = db.prepare('SELECT name FROM players ORDER BY joined_at').all().map((r) => r.name);
+  const shuffled = db.prepare('SELECT name FROM shuffles ORDER BY step').all().map((r) => r.name);
   const unlockRows = db.prepare('SELECT card, by_name FROM unlocks').all();
   const unlocks = Array.from({ length: N }, () => []);
   for (const r of unlockRows) unlocks[r.card].push(r.by_name);
@@ -102,7 +123,7 @@ function loadState() {
   else if (unlocks.some((u) => u.length < N - 1)) phase = 'unlock';
   else phase = 'done';
 
-  return { deck: JSON.parse(draw.deck), shuffleStep: draw.shuffle_step, joined, unlocks, phase };
+  return { deck: JSON.parse(draw.deck), shuffleStep: draw.shuffle_step, shuffled, joined, unlocks, phase };
 }
 
 function whoAmI(req) {
@@ -123,8 +144,11 @@ function publicState(req) {
     budgets, // the amounts in play, in deck-encoding order; says nothing about who holds which
     phase: s.phase,
     joined: s.joined,
+    version,
     shuffleStep: s.shuffleStep,
-    shuffleTurn: s.phase === 'shuffle' ? names[s.shuffleStep] : null,
+    shuffled: s.shuffled, // who has mixed, in the order they did
+    // Kept for pages still running the old script: the first name on the list that hasn't mixed.
+    shuffleTurn: s.phase === 'shuffle' ? names.find((n) => !s.shuffled.includes(n)) : null,
     deck: s.deck,
     unlocks: s.unlocks,
     me,
@@ -159,6 +183,9 @@ app.get('/api/backup/:name', (req, res) => {
   res.json({ backup: row.backup });
 });
 
+// Anyone who hasn't mixed can take the next turn, in any order. `step` must match the current
+// step, so two phones mixing at once can't overwrite each other: the second gets 409 and retries
+// on the new deck.
 app.post('/api/shuffle', (req, res) => {
   const me = whoAmI(req);
   if (!me) return res.status(401).json({ error: 'Not joined' });
@@ -166,10 +193,12 @@ app.post('/api/shuffle', (req, res) => {
   const tx = db.transaction(() => {
     const s = loadState();
     if (s.phase !== 'shuffle') return [409, { error: 'Not in shuffle phase' }];
-    if (step !== s.shuffleStep || names[s.shuffleStep] !== me) return [409, { error: 'Not your turn' }];
+    if (s.shuffled.includes(me)) return [409, { error: 'You already mixed' }];
+    if (step !== s.shuffleStep) return [409, { error: 'Someone else just mixed, retry' }];
     if (!Array.isArray(deck) || deck.length !== N || !deck.every(isValidCard) || new Set(deck).size !== N) {
       return [400, { error: 'Bad deck' }];
     }
+    db.prepare('INSERT INTO shuffles (name, step) VALUES (?, ?)').run(me, s.shuffleStep);
     db.prepare('UPDATE draw SET deck = ?, shuffle_step = shuffle_step + 1 WHERE id = 1').run(JSON.stringify(deck));
     return [200, null];
   });

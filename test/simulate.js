@@ -51,16 +51,27 @@ try {
   assert(restored.d === players[names[2]].d, 'backup restores key');
   await openBackup(players[names[2]].backup, 'wrong passphrase!!').then(() => assert(false, 'wrong pass opened'), () => {});
 
-  // out-of-turn shuffle rejected
-  await call('/api/shuffle', { step: 0, deck: state.deck }, players[names[1]].token).then(() => assert(false, 'out of turn'), (e) => assert(e.status === 409, 'out-of-turn 409'));
-
-  // shuffle round
-  for (const name of names) {
+  // shuffle round, in any order: odd positions first, then even, so it's not the names order
+  const mixOrder = [...names.filter((n, i) => i % 2 === 1), ...names.filter((n, i) => i % 2 === 0)];
+  // two phones mix the same deck at once: the first wins, the second gets 409 and retries
+  {
+    const [a, b] = mixOrder;
+    state = await call('/api/state');
+    const step = state.shuffleStep;
+    const deckA = lockAndShuffle(state.deck, players[a].e);
+    const deckB = lockAndShuffle(state.deck, players[b].e);
+    await call('/api/shuffle', { step, deck: deckA }, players[a].token);
+    await call('/api/shuffle', { step, deck: deckB }, players[b].token).then(() => assert(false, 'stale mix accepted'), (e) => assert(e.status === 409, 'stale mix 409'));
+    await call('/api/shuffle', { step: step + 1, deck: deckA }, players[a].token).then(() => assert(false, 'mixed twice'), (e) => assert(e.status === 409, 'mix twice 409'));
+    state = await call('/api/state');
+    assert(state.shuffled.join() === a, 'shuffled lists who mixed');
+  }
+  for (const name of mixOrder.slice(1)) {
     state = await call('/api/state', null, players[name].token);
-    assert(state.shuffleTurn === name, `turn should be ${name}`);
     state = await call('/api/shuffle', { step: state.shuffleStep, deck: lockAndShuffle(state.deck, players[name].e) }, players[name].token);
   }
   assert(state.phase === 'unlock', 'phase should be unlock');
+  assert(state.shuffled.join() === mixOrder.join(), 'shuffled records the order players mixed in');
 
   // own-card unlock rejected
   const p0 = players[names[0]];
