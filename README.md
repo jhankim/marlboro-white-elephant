@@ -8,7 +8,7 @@ Picture each budget written on a slip of paper and sealed in its own envelope. T
 
 **Step 1: Join.** You pick your name and a passphrase. Your phone makes you a personal seal that only you can break. The passphrase is a spare copy of it, so you can sign back in if you switch phones.
 
-**Step 2: Mix the envelopes.** One at a time, each person adds their own seal to every envelope and mixes them up. When it's your turn, you tap "Mix the envelopes". After everyone has had a turn, every envelope carries everyone's seal, and nobody knows which envelope holds which budget. Not even the last person to mix, because nobody can see inside.
+**Step 2: Mix the envelopes.** One at a time, each person adds their own seal to every envelope and mixes them up. Nobody has to wait for a particular person: your phone does it on its own the next time you open the page, whenever the envelopes are free. After everyone has had a turn, every envelope carries everyone's seal, and nobody knows which envelope holds which budget. Not even the last person to mix, because nobody can see inside.
 
 **Step 3: Open the envelopes.** Envelope 1 goes to the first person, envelope 2 to the second, and so on. Your phone breaks your seal on everyone else's envelope, and it does this on its own whenever you open the page. These are special seals: they come off in any order. So if you're waiting on someone, remind them to open the app.
 
@@ -20,7 +20,7 @@ The server is like a table where the envelopes sit between turns. It can't break
 
 The seals are SRA "mental poker" encryption: each player raises every card (envelope) to their secret exponent modulo a large prime, and these layers can be removed in any order. Each player's key lives in the browser's localStorage. The server stores a copy of it encrypted with the player's passphrase (PBKDF2, then AES-GCM).
 
-Players shuffle in the order listed in the config. Card `i` belongs to `names[i]`. Each card is encoded as `(budget*10 + index + 2)^2 mod p` in the RFC 3526 2048-bit group. Every card has a different value even when two budgets match, and each value is a quadratic residue, which closes the residuosity leak in plain SRA.
+Players shuffle one at a time, in whatever order they open the page; the order doesn't affect secrecy. The server takes a shuffle only if it was made from the current deck, so two phones shuffling at once can't overwrite each other. Card `i` belongs to `names[i]`. Each card is encoded as `(budget*10 + index + 2)^2 mod p` in the RFC 3526 2048-bit group. Every card has a different value even when two budgets match, and each value is a quadratic residue, which closes the residuosity leak in plain SRA.
 
 ## Configure
 

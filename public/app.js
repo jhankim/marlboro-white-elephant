@@ -6,6 +6,8 @@ const $ = (id) => document.getElementById(id);
 const view = $('view');
 let state = null;
 let busy = false;
+let mixing = false; // this phone is taking its mixing turn
+let seenVersion = null; // the page version this tab loaded with
 let revealed = false;
 let revealPlayed = false; // the spin and confetti run once per reveal
 let mode = null; // 'recover' when the restore form is showing
@@ -151,28 +153,35 @@ function waitingJoin() {
       state.joined.includes(n) ? h('span', { class: 'ok' }, 'Joined') : h('span', { class: 'muted' }, 'Waiting'))))];
 }
 
-function shuffleScreen(local) {
-  const mine = state.shuffleTurn === state.me;
+function shuffleScreen() {
+  const iMixed = state.shuffled.includes(state.me);
   const cards = h('div', { class: 'cards' }, state.deck.map(() => h('span')));
-  if (!mine) {
-    return [h('div', { class: 'card' },
-      h('p', { class: 'muted' }, `${state.shuffleStep} of ${state.names.length} have mixed`), cards,
-      h('p', {}, `Waiting for ${state.shuffleTurn} to take their turn.`),
-      state.names.indexOf(state.me) < state.shuffleStep ? h('p', { class: 'ok' }, 'You\'ve mixed. Nice!') : h('p', { class: 'muted' }, 'Your turn is coming. Keep this page open or check back.'))];
-  }
-  async function onShuffle() {
-    btn.disabled = true; btn.textContent = 'Mixing…'; busy = true;
-    await new Promise((r) => setTimeout(r, 30)); // let the label paint before the math blocks
-    try {
-      const deck = lockAndShuffle(state.deck, local.e);
-      state = await api('/api/shuffle', { step: state.shuffleStep, deck });
-    } catch (e) { showError(e.message); }
-    busy = false; draw();
-  }
-  const btn = h('button', { onclick: onShuffle }, 'Mix the envelopes');
+  let mine;
+  if (iMixed) mine = h('p', { class: 'ok' }, 'You\'ve mixed. Nice!');
+  else if (mixing) mine = h('p', {}, 'Mixing the envelopes on your phone…');
+  else mine = h('p', { class: 'muted' }, 'Your phone mixes as soon as the envelopes are free.');
   return [h('div', { class: 'card' },
     h('p', { class: 'muted' }, `${state.shuffleStep} of ${state.names.length} have mixed`), cards,
-    h('p', {}, state.shuffleStep === 0 ? 'You\'re first! Tap below to mix the envelopes.' : `${state.names[state.shuffleStep - 1]} is done. Your turn!`), btn)];
+    mine,
+    state.names.map((n) => h('div', { class: 'row' }, h('span', {}, n === state.me ? `${n} (you)` : n),
+      state.shuffled.includes(n) ? h('span', { class: 'ok' }, 'Mixed') : h('span', { class: 'muted' }, 'Not yet'))),
+    h('p', { class: 'muted' }, 'Everyone\'s phone mixes on its own when they open this page, in any order. Remind anyone who hasn\'t.'))];
+}
+
+// Take the next free turn: lock every envelope with our key and mix. If another phone mixed
+// first, the server says so and we try again on the deck it left.
+async function mixMine(local) {
+  for (let attempt = 0; attempt < state.names.length + 2; attempt++) {
+    if (state.phase !== 'shuffle' || state.shuffled.includes(state.me)) return;
+    mixing = true; draw();
+    await new Promise((r) => setTimeout(r, 30)); // let the label paint before the math blocks
+    const deck = lockAndShuffle(state.deck, local.e);
+    try { state = await api('/api/shuffle', { step: state.shuffleStep, deck }); }
+    catch (e) {
+      if (e.status !== 409) throw e;
+      state = await api('/api/state');
+    } finally { mixing = false; }
+  }
 }
 
 // Strip our layer from every other card we haven't done yet.
@@ -322,7 +331,7 @@ function draw() {
   const labels = { join: 'Step 1 of 3 · Waiting for everyone to join', shuffle: 'Step 2 of 3 · Mixing the envelopes', unlock: 'Step 3 of 3 · Opening the envelopes', done: 'Done' };
   $('eyebrow').textContent = `${local.name} · ${labels[state.phase]}`;
   if (state.phase === 'join') return render(...waitingJoin());
-  if (state.phase === 'shuffle') return render(...shuffleScreen(local));
+  if (state.phase === 'shuffle') return render(...shuffleScreen());
   return render(...unlockScreen(local));
 }
 
@@ -330,10 +339,19 @@ async function refresh() {
   if (busy) return;
   try {
     state = await api('/api/state');
+    // After a deploy, reload to pick up the new page, unless the person is mid-reveal or typing.
+    if (seenVersion && state.version && state.version !== seenVersion && !revealed && document.activeElement?.tagName !== 'INPUT') {
+      location.reload();
+      return;
+    }
+    seenVersion = seenVersion || state.version;
     const local = loadLocal();
-    if (state.phase === 'unlock' && local && state.me === local.name) {
+    if (local && state.me === local.name && (state.phase === 'shuffle' || state.phase === 'unlock')) {
       busy = true;
-      try { await unlockOthers(local); } finally { busy = false; }
+      try {
+        if (state.phase === 'shuffle') await mixMine(local);
+        if (state.phase === 'unlock') await unlockOthers(local);
+      } finally { busy = false; }
     }
     draw();
   } catch (e) { showError(e.message); }
