@@ -46,3 +46,4 @@ footer a { color: inherit; }
 .jackpot.pending.show, .jackpot.show { display: block; animation: land 0.45s ease-out; }
 .confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 10; }
 @media (prefers-reduced-motion: reduce) { .budget.landed, .jackpot.show { animation: none; } }
+.explainer { font-size: 15px; margin: 0 0 8px; }

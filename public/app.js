@@ -51,13 +51,31 @@ function render(...nodes) { view.replaceChildren(...nodes.filter((n) => n != nul
 
 // ---------- screens ----------
 function poolLine() {
-  const pool = state.budgets.reduce((a, b) => a + b, 0);
   const top = Math.max(...state.budgets);
   const parts = [`${state.names.length} people`];
   if (state.buyIn) parts.push(`$${state.buyIn} buy-in`);
   if (state.budgets.filter((b) => b === top).length === 1) parts.push(`$${top} jackpot`);
-  parts.push(`$${pool} pool`, `${state.joined.length} of ${state.names.length} joined`);
+  parts.push(`${state.joined.length} of ${state.names.length} joined`);
   return parts.join(' · ');
+}
+
+const money = (n) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
+
+// How the draw evens out, worked out from the budgets. Only for the usual setup:
+// one big budget and everyone else on the same smaller one.
+function explainer() {
+  const top = Math.max(...state.budgets);
+  const rest = state.budgets.filter((b) => b !== top);
+  if (rest.length !== state.budgets.length - 1 || new Set(rest).size !== 1) return null;
+  const small = rest[0];
+  // Everyone else pays the big spender the same amount so all totals match:
+  // small + share = top - share * (people - 1).
+  const share = (top - small) / state.budgets.length;
+  // "an $80", "an $18", "a $35": by how the number is said aloud.
+  const article = /^8|^1[18](\d{3})*$/.test(String(top)) ? 'an' : 'a';
+  return `One of us gets ${article} ${money(top)} budget. Everyone else gets ${money(small)}. `
+    + `After the gift exchange, the big spender reveals themselves and everyone else Venmos them ${money(share)}, `
+    + `so we all pay ${money(small + share)}.`;
 }
 
 function joinScreen() {
@@ -88,6 +106,7 @@ function joinScreen() {
 
   return [
     h('div', { class: 'card' },
+      explainer() ? h('p', { class: 'explainer' }, explainer()) : null,
       h('p', { class: 'muted' }, poolLine()),
       h('label', { for: 'name' }, 'Your name'), name,
       h('label', { for: 'pass' }, 'Passphrase'), pass,
